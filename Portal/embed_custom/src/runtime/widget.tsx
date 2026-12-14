@@ -10,7 +10,8 @@ import {
   SessionManager,
   jsx,
   classNames,
-  appActions
+  appActions,
+  LayoutParentType
 } from 'jimu-core'
 import { Fragment } from 'react'
 import { WidgetPlaceholder, DynamicUrlResolver, AlertButton, Alert } from 'jimu-ui'
@@ -20,10 +21,7 @@ import defaultMessages from './translations/default'
 import { versionManager } from '../version-manager'
 import {
   ViewVisibilityContext,
-  ViewVisibilityContextProps,
-  searchUtils,
-  ParentType,
-  utils
+  ViewVisibilityContextProps
 } from 'jimu-layouts/layout-runtime'
 
 interface State {
@@ -242,14 +240,8 @@ State
           changedSection.push(sectionIndex)
         }
       }
-      const appState = getAppStore().getState()
-      const appConfig = appState?.appConfig
-      const pageId = appState?.appRuntimeInfo?.currentPageId
-      const sizeMode = utils.getCurrentSizeMode()
-      const mainSizeMode = appConfig.mainSizeMode
-      const rootLayoutId = appConfig?.pages?.[pageId]?.layout?.[sizeMode] ?? appConfig?.pages?.[pageId]?.layout?.[mainSizeMode]
-      const structure = searchUtils.buildLayoutStructure(appConfig, rootLayoutId, pageId, ParentType.Page, sizeMode)
-      const { sectionId } = searchUtils.findParentViewId(layoutId, structure)
+      const appConfig = getAppStore().getState()?.appConfig
+      const sectionId = this.getSectionIdForLayout(appConfig, layoutId)
       if (changedSection.includes(sectionId)) {
         this.loadContent()
       }
@@ -310,6 +302,26 @@ State
 
   iframeOnLoad = evt => {
     this.setState({ isResetting: false })
+  }
+
+  /**
+   * Find the section that owns this widget's layout by walking appConfig:
+   * layout -> parent view -> section, climbing through any parent widgets.
+   * The 1.8 layout-runtime helpers this used to call are gone in newer
+   * Experience Builder versions (e.g. 1.17 / Enterprise 11.5).
+   */
+  getSectionIdForLayout = (appConfig, layoutId: string): string => {
+    if (!appConfig?.layouts) return
+    const sizeMode = appConfig.mainSizeMode
+    const viewType = (LayoutParentType as any)?.View ?? 'view'
+    let layout = appConfig.layouts[layoutId]
+    for (let i = 0; layout && i < 50; i++) {
+      const parent = layout.parent
+      if (!parent) return
+      if (parent.type === viewType) return appConfig.views?.[parent.id]?.parent
+      const parentLayoutId = appConfig.widgets?.[parent.id]?.parent?.[sizeMode]?.[0]?.layoutId
+      layout = parentLayoutId ? appConfig.layouts[parentLayoutId] : undefined
+    }
   }
 
   checkSafeDomain = (url: string): boolean => {
